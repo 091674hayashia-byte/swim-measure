@@ -86,6 +86,7 @@ th{color:var(--sub);font-weight:400;font-size:12px}
 .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:8px 0}
 progress{width:100%;height:14px}
 #exVideo{width:100%;max-height:40vh;background:#000;margin-top:8px;border-radius:8px}
+#cardPrev{display:block;width:100%;height:auto;margin-top:8px;border-radius:8px;border:1px solid var(--line);background:#fff}
 #calBox{position:fixed;inset:0;background:rgba(10,20,30,.94);z-index:20;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:24px;color:#fff;padding:20px;text-align:center}
 #calBox[hidden]{display:none}
 #calDot{width:90px;height:90px;border-radius:50%;background:#334;transition:background .05s}
@@ -171,13 +172,32 @@ pre{white-space:pre-wrap;font-size:13px;background:var(--btn);padding:8px;border
 <!-- ③ 結果 -->
 <div class="pane" id="p3" hidden>
   <div id="resBox"></div>
+  <h2>結果まとめ画像</h2>
+  <div class="msg">タイム・ラップ・区間の泳速度やストロークなどを、1枚の画像にしてすぐに送れます。</div>
+  <button class="go" id="bCard" style="margin-top:4px">結果画像を作る</button>
+  <div class="msg" id="cardMsg"></div>
+  <div id="cardDone" hidden>
+    <img id="cardPrev" alt="計測結果のまとめ画像">
+    <div class="row2"><button id="bCardShare" class="go" style="margin:8px 0 0">LINEなどで送る</button><button id="bCardSave" style="margin-top:8px">端末に保存</button></div>
+    <div class="msg" id="cardWhere"></div>
+  </div>
   <h2>印を見直す（1コマずつ直せます）</h2>
   <div class="msg" id="rvInfo">下の「前の印」「次の印」で、印の場所へ飛びます。</div>
   <div class="rv"><button id="rvPrev">◀ 前の印</button><button id="rvNext">次の印 ▶</button><button id="rvDel">この印を消す</button></div>
   <div class="rv"><button id="rvM">この印 −1コマ</button><button id="rvP">この印 ＋1コマ</button><button id="rvPlay">▶ 再生/停止</button></div>
   <div class="row2"><button id="allM">全部の印 −1コマ</button><button id="allP">全部の印 ＋1コマ</button></div>
   <h2>結果入りの動画を作る</h2>
-  <div class="msg">映像に、タイム・ラップ・泳速度などを重ねた動画を、この端末の中で作ります（印のあたりだけ・LINE向けの大きさ）。</div>
+  <div class="msg">映像に、タイム・ラップ・泳速度などを重ねた動画を、この端末の中で作ります（LINE向けの大きさ）。全区間のほか、記録した地点のあいだだけを書き出せます。</div>
+  <label for="exMode">書き出す範囲</label>
+  <select id="exMode"><option value="all" selected>全区間</option><option value="seg">区間を指定</option></select>
+  <div id="exSeg" hidden>
+    <div class="grid2">
+      <div><label for="exFrom">開始</label><select id="exFrom"></select></div>
+      <div><label for="exTo">終了</label><select id="exTo"></select></div>
+    </div>
+    <div class="msg">選んだ区間の前後に、約1秒ずつ余裕を付けます。</div>
+  </div>
+  <div class="msg" id="exEst"></div>
   <button class="go" id="bExport" style="margin-top:4px">動画を作る</button>
   <button id="bExportStop" hidden style="width:100%;margin-top:8px">中止する</button>
   <progress id="exProg" hidden max="1" value="0"></progress>
@@ -233,7 +253,7 @@ if(setupOpenOut(navigator.userAgent)) autoOpenOut(navigator.userAgent);
 const v=$('video');
 const hasRVFC='requestVideoFrameCallback' in HTMLVideoElement.prototype;
 let curT=0, marks=[], nextId=1, fileKey=null, objUrl=null, fpsVal=60, pendingT=null, fpsSamples=[], lastMeta=null, needProbe=false, probing=false;
-let rvSel=null, audioCtx=null, rhyRaf=0, exporting=null, lastExport=null, soundOn=true, tab=1, OV=null;
+let rvSel=null, audioCtx=null, rhyRaf=0, exporting=null, lastExport=null, lastCard=null, soundOn=true, tab=1, OV=null;
 try{ if(localStorage.getItem('swim-mobile:sound')==='off') soundOn=false; }catch(e){}
 const RATE0=0.5;   // 再生の速さは、いつも0.5倍から始める
 v.defaultPlaybackRate=RATE0;
@@ -338,6 +358,81 @@ function summaryText(){
     if(Number.isFinite(r.st)) L.push('　ストロークタイム '+f2(r.st)+'秒　テンポ '+f1(r.tempo)+'回/分　ストローク長 '+f2(r.sl)+'m');
   });
   return L.join('\n');
+}
+function drawCard(c){
+  const x=c.getContext('2d'), S=summary(), W=1080, P=56;
+  const F='"Hiragino Sans","Hiragino Kaku Gothic ProN","Yu Gothic UI","Meiryo",sans-serif';
+  const NAVY='#0d3b66', TEAL='#1b8a9a', GRAY='#5b6670', LINE='#dfe4e8', TXT='#1d2329';
+  const phaseLines=[];
+  if(S.start) phaseLines.push(['スタート（0–'+fmtD(S.start.d2)+'m）','',S.start.dt]);
+  S.turns.forEach(t=>{ const tot=t.turn?t.turn.dt:NaN, det=[t.in?'イン '+fmtT(t.in.dt):'', t.out?'アウト '+fmtT(t.out.dt):''].filter(Boolean).join(' ／ ');
+    if(t.turn||t.in||t.out) phaseLines.push(['ターン'+t.n, det, tot]); });
+  if(S.fin) phaseLines.push(['フィニッシュ（'+fmtD(S.fin.d1)+'–'+fmtD(S.fin.d2)+'m）','',S.fin.dt]);
+  const swims=S.strokeRows;
+  let H=P+170+230;
+  if(S.laps.length) H+=90+44+S.laps.length*62+(Number.isFinite(S.strokeTotal)?50:0);
+  if(phaseLines.length) H+=90+phaseLines.length*62;
+  if(swims.length) H+=90+swims.length*150;
+  H+=80; c.height=H;
+  x.fillStyle='#ffffff'; x.fillRect(0,0,W,H);
+  x.fillStyle=NAVY; x.fillRect(0,0,W,P+150);
+  x.fillStyle='#ffffff'; x.textBaseline='alphabetic'; x.textAlign='left';
+  x.font='700 54px '+F; x.fillText(cardTitle(S),P,P+62);
+  x.font='400 30px '+F; x.fillStyle='#cfe3f3'; x.fillText(S.pool+'（'+S.L+'m）・試技'+S.meta.trial+'・'+S.date,P,P+118);
+  let y=P+170+40;
+  x.fillStyle=GRAY; x.font='700 32px '+F; x.fillText('タイム',P,y+30);
+  x.fillStyle=NAVY; x.font='800 120px '+F; x.fillText(fmtT(S.total),P,y+160);
+  if(Number.isFinite(S.total)){ const w=x.measureText(fmtT(S.total)).width; x.font='700 40px '+F; x.fillStyle=GRAY; x.fillText('秒',P+w+14,y+160); }
+  else { x.font='400 26px '+F; x.fillStyle=GRAY; x.fillText('スタートとゴール（'+S.D+'m）の印をつけると表示します',P+120,y+150); }
+  y+=230;
+  const head=t=>{ x.fillStyle=NAVY; x.font='700 36px '+F; x.fillText(t,P,y+44); x.fillStyle=LINE; x.fillRect(P,y+62,W-2*P,3); y+=90; };
+  if(S.laps.length){
+    head('ラップ');
+    x.font='400 24px '+F; x.fillStyle=GRAY;
+    x.fillText('距離',P,y+20); x.fillText('通過',P+170,y+20); x.fillText('ラップ',P+370,y+20); x.fillText('ストローク数',P+560,y+20); y+=44;
+    const mx=Math.max(...S.laps.map(l=>Number.isFinite(l.lap)?l.lap:0))||1, bx=P+740, bw=W-P-bx;
+    S.laps.forEach(l=>{
+      x.fillStyle=TXT; x.font='700 34px '+F; x.fillText(fmtD(l.d)+'m',P,y+38);
+      x.font='700 38px '+F; x.fillText(fmtT(l.split),P+170,y+38);
+      x.fillStyle=TEAL; x.font='700 38px '+F; x.fillText(fmtT(l.lap),P+370,y+38);
+      x.fillStyle=TXT; x.font='700 38px '+F; const ns=Number.isFinite(l.n)?String(l.n):'—'; x.fillText(ns,P+560,y+38);
+      if(ns!=='—'){ const w=x.measureText(ns).width; x.fillStyle=GRAY; x.font='400 24px '+F; x.fillText('回',P+566+w,y+38); }
+      if(Number.isFinite(l.lap)){ x.fillStyle='#d6eef1'; x.fillRect(bx,y+10,bw,32); x.fillStyle=TEAL; x.fillRect(bx,y+10,Math.max(4,bw*l.lap/mx),32); }
+      y+=62;
+    });
+    if(Number.isFinite(S.strokeTotal)){ x.fillStyle=GRAY; x.font='700 28px '+F; x.fillText('ストローク数の合計（ターン・フィニッシュ中も含む）　'+S.strokeTotal+' 回',P,y+34); y+=50; }
+  }
+  if(phaseLines.length){
+    head('スタート・ターン・フィニッシュ');
+    phaseLines.forEach(([n,d,v])=>{
+      x.textAlign='left'; x.fillStyle=TXT; x.font='700 32px '+F; x.fillText(n,P,y+38);
+      if(d){ x.fillStyle=GRAY; x.font='400 26px '+F; x.fillText(d,P+300,y+38); }
+      x.textAlign='right'; x.fillStyle=NAVY; x.font='800 40px '+F; x.fillText(fmtT(v)+' 秒',W-P,y+40); x.textAlign='left';
+      y+=62;
+    });
+  }
+  if(swims.length){
+    head('区間ごとのストローク');
+    const tiles=[['泳速度','m/秒',r=>f2(r.vel)],['ストローク数','回',r=>Number.isFinite(r.n)?String(r.n):'—'],['ストロークタイム','秒',r=>f2(r.st)],['テンポ','回/分',r=>f1(r.tempo)],['ストローク長','m',r=>f2(r.sl)]];
+    const tw=(W-2*P)/tiles.length;
+    swims.forEach(r=>{
+      x.fillStyle=GRAY; x.font='700 26px '+F; x.fillText(r.name+'　'+fmtD(r.d1)+'–'+fmtD(r.d2)+'m',P,y+26);
+      tiles.forEach(([lab,unit,fn],i)=>{ const tx=P+i*tw;
+        x.fillStyle='#f2f6f9'; x.fillRect(tx+4,y+40,tw-8,96);
+        x.fillStyle=GRAY; x.font='400 21px '+F; x.fillText(lab,tx+16,y+68);
+        x.fillStyle=TXT; x.font='800 38px '+F; const val=fn(r); x.fillText(val,tx+16,y+118);
+        if(val!=='—'){ const w=x.measureText(val).width; x.fillStyle=GRAY; x.font='400 20px '+F; x.fillText(unit,tx+22+w,y+118); }
+      });
+      y+=150;
+    });
+  }
+  x.fillStyle=GRAY; x.font='400 22px '+F; x.textAlign='right';
+  x.fillText('泳ぎの映像計測　（1秒あたり'+fps()+'コマ・頭の通過で計測）',W-P,H-32); x.textAlign='left';
+}
+function cardName(){ const m=meta(); return '結果画像_'+(m.subj||'ID未入力')+'_'+$('evDist').value+'m'+m.stroke+'_試技'+m.trial+'.png'; }
+function cardBlob(){
+  const c=document.createElement('canvas'); c.width=1080; drawCard(c);
+  return new Promise((resolve,reject)=>{ c.toBlob(b=>b?resolve(b):reject(new Error('png')),'image/png'); });
 }
 
 // ---- 映像に重ねる結果（動画づくりで使う）----
@@ -591,7 +686,7 @@ $('file').addEventListener('change',e=>{
   $('loadMsg').textContent=n?('前回この映像につけた印を読み込みました（'+n+'件）。'):'映像を読み込みました。';
   $('goRec').disabled=false; applySound(); renderAll();
 });
-v.addEventListener('loadedmetadata',()=>{ const s=$('seek'); s.max=v.duration||0; s.disabled=!(v.duration>0); s.value=0; v.playbackRate=RATE0; markRate(); renderTicks(); });
+v.addEventListener('loadedmetadata',()=>{ const s=$('seek'); s.max=v.duration||0; s.disabled=!(v.duration>0); s.value=0; v.playbackRate=RATE0; markRate(); renderTicks(); updateExportEstimate(); });
 // スライドバーの上に、印の位置を色つきの線で示す（スタート＝青・通過＝緑・ストローク＝オレンジ）
 function renderTicks(){
   const box=$('ticks'), d=v.duration||0; box.innerHTML='';
@@ -790,6 +885,8 @@ function renderResult(){
     h+='</table>';
   }
   $('resBox').innerHTML=h; rvShow();
+  fillExportSelects(); updateExportEstimate();
+  if(lastCard && !$('cardDone').hidden) makeCard(true);
 }
 
 // ---- 見直し：印から印へ飛んで、1コマずつ直す ----
@@ -820,25 +917,27 @@ function shiftAll(n){ if(!marks.length) return; marks.forEach(m=>{ m.t=Math.max(
 $('allM').onclick=()=>shiftAll(-1); $('allP').onclick=()=>shiftAll(1);
 
 // ---- 結果の共有・保存 ----
-async function saveBlob(name,blob,onFail){
+async function saveBlob(name,blob,onFail,whereEl){
+  const where=whereEl||$('exWhere');
   if(window.claude && typeof window.claude.use==='function'){
     let dl=null; try{ dl=await window.claude.use('downloads'); }catch(e){}
     if(!dl){ onFail&&onFail(); return; }
-    try{ await dl.save({filename:name, data:blob}); $('exWhere').textContent='保存しました。'; }
-    catch(e){ if(e && e.code==='declined') $('exWhere').textContent='保存を取りやめました。'; else onFail&&onFail(); }
+    try{ await dl.save({filename:name, data:blob}); where.textContent='保存しました。'; }
+    catch(e){ if(e && e.code==='declined') where.textContent='保存を取りやめました。'; else onFail&&onFail(); }
     return;
   }
   const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=name;
   document.body.appendChild(a); a.click(); setTimeout(()=>{ URL.revokeObjectURL(a.href); a.remove(); },60000);
-  $('exWhere').textContent='保存しました。'+whereSaved();
+  where.textContent='保存しました。'+whereSaved();
 }
 function canShareFile(name,blob){
   if(window.claude) return false;
   try{ return !!(navigator.canShare && navigator.share && navigator.canShare({files:[new File([blob],name,{type:blob.type})]})); }catch(e){ return false; }
 }
-async function shareFile(name,blob){
+async function shareFile(name,blob,whereEl){
+  const where=whereEl||$('exWhere');
   try{ await navigator.share({files:[new File([blob],name,{type:blob.type})]}); }
-  catch(e){ if(e && e.name==='AbortError') return; $('exWhere').textContent='送る画面を開けませんでした。「端末に保存」を使ってください。'; }
+  catch(e){ if(e && e.name==='AbortError') return; where.textContent='送る画面を開けませんでした。「端末に保存」を使ってください。'; }
 }
 function whereSaved(){
   const ua=navigator.userAgent||'';
@@ -852,7 +951,29 @@ $('bTextCopy').onclick=()=>{
   catch(e){ $('copyMsg').innerHTML='<pre></pre>'; $('copyMsg').firstChild.textContent=t; }
 };
 
+// ---- 結果まとめ画像 ----
+async function makeCard(quiet){
+  if(startT()===null){ $('cardMsg').textContent='先にスタートの印をつけてください。'; $('cardMsg').classList.add('warn'); return; }
+  $('cardMsg').classList.remove('warn');
+  if(!quiet) $('cardMsg').textContent='結果画像を作っています…';
+  try{
+    const blob=await cardBlob(), name=cardName();
+    lastCard={name,blob};
+    const img=$('cardPrev');
+    if(img.dataset.url) URL.revokeObjectURL(img.dataset.url);
+    img.dataset.url=URL.createObjectURL(blob); img.src=img.dataset.url;
+    $('cardDone').hidden=false;
+    $('bCardShare').hidden=!canShareFile(name,blob);
+    $('cardWhere').textContent=$('bCardShare').hidden?'「端末に保存」を押してください。画像を長押ししても保存できます。'+whereSaved():'「LINEなどで送る」を押すと、送り先にLINEを選べます。';
+    $('cardMsg').textContent='できました（'+name+'）。';
+  }catch(e){ $('cardMsg').textContent='結果画像を作れませんでした。'; $('cardMsg').classList.add('warn'); }
+}
+$('bCard').onclick=()=>makeCard();
+$('bCardShare').onclick=()=>{ if(lastCard) shareFile(lastCard.name,lastCard.blob,$('cardWhere')); };
+$('bCardSave').onclick=()=>{ if(lastCard) saveBlob(lastCard.name,lastCard.blob,()=>{ $('cardWhere').textContent='この画面では保存できませんでした。画像を長押しして保存してください。'; },$('cardWhere')); };
+
 // ---- 結果入りの動画を作る（この端末の中で、再生しながら録画する）----
+const EX_MARGIN=1, EX_TAIL=6;
 function pickMime(){
   if(typeof MediaRecorder==='undefined' || !HTMLCanvasElement.prototype.captureStream) return null;
   const types=['video/mp4;codecs=avc1.42E01E','video/mp4;codecs=avc1','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
@@ -860,15 +981,76 @@ function pickMime(){
 }
 const seekAndWait=t=>new Promise(r=>{ let done=false; const fin=()=>{ if(!done){ done=true; setTimeout(r,120); } };
   v.addEventListener('seeked',fin,{once:true}); setTimeout(fin,2000); v.currentTime=t; });
+function exportPoints(){
+  const pts=[], s0=startT();
+  if(s0!==null) pts.push({id:'start', label:'スタート', t:s0});
+  passList().forEach(p=>{ if(Number.isFinite(p.dist)) pts.push({id:'d'+fmtD(p.dist), label:fmtD(p.dist)+'m', t:p.t}); });
+  return pts;
+}
+function fillExportSelects(){
+  const pts=exportPoints(), from=$('exFrom'), to=$('exTo');
+  if(!from||!to) return;
+  const prevF=from.value, prevT=to.value, ids=pts.map(p=>p.id);
+  const opts=pts.map(p=>'<option value="'+p.id+'">'+p.label+'</option>').join('');
+  from.innerHTML=opts; to.innerHTML=opts;
+  from.value=ids.includes(prevF)?prevF:(ids[0]||'');
+  to.value=ids.includes(prevT)?prevT:(ids[ids.length-1]||'');
+  const fi=ids.indexOf(from.value), ti=ids.indexOf(to.value);
+  if(ids.length>=2 && fi>=ti){ from.selectedIndex=0; to.selectedIndex=ids.length-1; }
+  const segOpt=$('exMode').querySelector('option[value="seg"]');
+  if(segOpt) segOpt.disabled=pts.length<2;
+  if(pts.length<2 && $('exMode').value==='seg') $('exMode').value='all';
+  $('exSeg').hidden=$('exMode').value!=='seg';
+}
+function exportPlan(){
+  const dur=v.duration||0, mode=($('exMode')&&$('exMode').value)||'all';
+  if(mode!=='seg'){
+    let a=0, b=dur;
+    if(marks.length){ const ts=marks.map(m=>m.t); a=Math.max(0,Math.min(...ts)-EX_MARGIN); b=Math.min(dur,Math.max(...ts)+EX_MARGIN); }
+    return {ok:dur>0 && b>a, a, b, full:true, fromLabel:'', toLabel:'', tail:true};
+  }
+  const pts=exportPoints();
+  const from=pts.find(p=>p.id===$('exFrom').value), to=pts.find(p=>p.id===$('exTo').value);
+  if(!from||!to) return {ok:false, msg:'区間を選ぶには、スタートと通過の印が必要です。'};
+  if(!(to.t>from.t+1e-6)) return {ok:false, msg:'終了は、開始より後の地点を選んでください。'};
+  const a=Math.max(0,from.t-EX_MARGIN), b=Math.min(dur|| (to.t+EX_MARGIN), to.t+EX_MARGIN);
+  const S=summary(), s0=startT(), finT=(Number.isFinite(S.total)&&s0!==null)?s0+S.total:null;
+  const tail=finT!==null && b>=finT-1e-3;
+  return {ok:dur>0 && b>a, a, b, full:false, fromLabel:from.label, toLabel:to.label, tail, msg:b>a?'':'この区間の映像がありません。'};
+}
+function exportName(ext,plan){
+  const m=meta();
+  let name='結果入り動画_'+(m.subj||'ID未入力')+'_'+$('evDist').value+'m'+m.stroke+'_試技'+m.trial;
+  if(plan && !plan.full) name+='_'+plan.fromLabel+'-'+plan.toLabel;
+  return name+'.'+ext;
+}
+function updateExportEstimate(){
+  const el=$('exEst'); if(!el) return;
+  if(!v.src || !(v.duration>0)){ el.textContent='映像を選ぶと、書き出し時間の目安が出ます。'; el.classList.remove('warn'); return; }
+  const p=exportPlan();
+  if(!p.ok){ el.textContent=p.msg||'区間を選べません。'; el.classList.add('warn'); return; }
+  el.classList.remove('warn');
+  const sec=(p.b-p.a)+(p.tail?EX_TAIL:0);
+  const range=p.full?'全区間':(p.fromLabel+'〜'+p.toLabel);
+  el.textContent='書き出しの目安：約 '+Math.max(1,Math.round(sec))+' 秒（'+range+'、前後'+EX_MARGIN+'秒を含む'+(p.tail?'。最後にまとめを約'+EX_TAIL+'秒':'')+'）';
+}
+function setExportUiBusy(busy){
+  $('bExport').disabled=busy; $('bExportStop').hidden=!busy; $('exProg').hidden=!busy;
+  ['exMode','exFrom','exTo','bCard'].forEach(id=>{ if($(id)) $(id).disabled=busy; });
+}
+$('exMode').onchange=()=>{ $('exSeg').hidden=$('exMode').value!=='seg'; updateExportEstimate(); };
+$('exFrom').onchange=updateExportEstimate;
+$('exTo').onchange=updateExportEstimate;
 $('bExport').onclick=async()=>{
   if(exporting) return;
   if(!v.src || !(v.duration>0)){ $('exMsg').textContent='先に映像を選んでください。'; return; }
   if(startT()===null){ $('exMsg').textContent='先にスタートの印をつけてください。'; return; }
+  const plan=exportPlan();
+  if(!plan.ok){ $('exMsg').textContent=plan.msg||'書き出す区間を選んでください。'; return; }
   const mime=pickMime();
   if(!mime){ $('exMsg').textContent='この画面（ブラウザ）では動画を作れません。SafariかChromeで開いてください。'; return; }
   const ext=mime.startsWith('video/mp4')?'mp4':'webm';
-  let a=0, b=v.duration;
-  if(marks.length){ const ts=marks.map(m=>m.t); a=Math.max(0,Math.min(...ts)-1); b=Math.min(v.duration,Math.max(...ts)+1); }
+  const a=plan.a, b=plan.b;
   const sc=Math.min(1,854/Math.max(v.videoWidth,v.videoHeight));   // LINE向け：長い辺854・1.5Mbps
   const W=Math.round(v.videoWidth*sc/2)*2, H=Math.round(v.videoHeight*sc/2)*2;
   const c=document.createElement('canvas'); c.width=W; c.height=H; const x=c.getContext('2d');
@@ -880,8 +1062,9 @@ $('bExport').onclick=async()=>{
   const stopped=new Promise(r=>{ rec.onstop=r; });
   const oldRate=RATE0;
   exporting={stop:false}; syncVctl();
-  $('bExport').disabled=true; $('bExportStop').hidden=false; $('exProg').hidden=false; $('exProg').value=0; $('exDone').hidden=true;
-  $('exMsg').textContent='動画を作っています…（'+(b-a).toFixed(0)+'秒ほど。この画面を開いたままにしてください）';
+  setExportUiBusy(true); $('exProg').value=0; $('exDone').hidden=true;
+  const est=Math.max(1,Math.round((b-a)+(plan.tail?EX_TAIL:0)));
+  $('exMsg').textContent='動画を作っています…（約'+est+'秒。この画面を開いたままにしてください）';
   v.pause(); pendingT=null;
   await seekAndWait(a); paint(v.currentTime);
   rec.start(500);
@@ -898,15 +1081,15 @@ $('bExport').onclick=async()=>{
     v.addEventListener('ended',resolve,{once:true});
   });
   v.pause(); applySound(); v.playbackRate=oldRate;
-  if(!exporting.stop){ const t=v.currentTime, a0=(OV&&OV.finT!==null)?Math.max(0,Math.min(1,(t-(OV.finT+1))/0.4)):0;
+  if(!exporting.stop && plan.tail){ const t=v.currentTime, a0=(OV&&OV.finT!==null)?Math.max(0,Math.min(1,(t-(OV.finT+1))/0.4)):0;
     for(let i=0;i<180 && !exporting.stop;i++){ paint(t, Math.min(1,a0+i/12)); await new Promise(r=>setTimeout(r,33)); } }
   rec.stop(); await stopped;
   const cancelled=exporting.stop; exporting=null; syncVctl();
-  $('bExport').disabled=false; $('bExportStop').hidden=true; $('exProg').hidden=true;
+  setExportUiBusy(false); $('exProg').hidden=true;
   if(cancelled){ $('exMsg').textContent='中止しました。'; return; }
   let blob=new Blob(chunks,{type:mime.split(';')[0]});
   if(ext==='mp4'){ try{ blob=new Blob([defragMp4(new Uint8Array(await blob.arrayBuffer()))],{type:'video/mp4'}); }catch(e){ console.warn('mp4の並べ直しに失敗',e); } }
-  const m=meta(), name='結果入り動画_'+(m.subj||'ID未入力')+'_'+$('evDist').value+'m'+m.stroke+'_試技'+m.trial+'.'+ext;
+  const name=exportName(ext,plan);
   $('exMsg').textContent='できました（'+(blob.size/1048576).toFixed(1)+' MB）。'+(ext==='webm'?'webm形式は、iPhoneのLINEで再生できないことがあります。':'');
   lastExport={name,blob};
   const ev=$('exVideo'); if(ev.dataset.url) URL.revokeObjectURL(ev.dataset.url);
@@ -918,7 +1101,7 @@ $('bExShare').onclick=()=>{ if(lastExport) shareFile(lastExport.name,lastExport.
 $('bExSave').onclick=()=>{ if(lastExport) saveBlob(lastExport.name,lastExport.blob,()=>{ $('exWhere').textContent='この画面では保存できませんでした。'; }); };
 $('bExportStop').onclick=()=>{ if(exporting) exporting.stop=true; };
 
-v.playbackRate=0.5; markRate(); renderAll(); syncVctl();
+v.playbackRate=0.5; markRate(); renderAll(); syncVctl(); fillExportSelects(); updateExportEstimate();
 })();
 </script>
 </body>
