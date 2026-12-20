@@ -19,8 +19,27 @@ header h1{margin:0;font-size:17px}
 .vwrap{background:#000;position:relative}
 video{display:block;width:100%;max-height:34vh;background:#000}
 #ph{color:#cfd6dc;padding:34px 16px;text-align:center;font-size:14px}
-#clock{position:absolute;left:8px;top:6px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;padding:1px 8px;border-radius:6px;pointer-events:none}
-#nextTag{position:absolute;right:8px;top:6px;background:rgba(11,122,90,.92);color:#fff;font-weight:800;font-size:19px;padding:2px 14px;border-radius:8px;pointer-events:none;white-space:nowrap}
+#clock{position:absolute;left:8px;top:6px;background:rgba(0,0,0,.6);color:#fff;font-size:13px;padding:1px 8px;border-radius:6px;pointer-events:none;z-index:2}
+#nextTag{position:absolute;right:8px;top:6px;background:rgba(11,122,90,.92);color:#fff;font-weight:800;font-size:19px;padding:2px 14px;border-radius:8px;pointer-events:none;white-space:nowrap;z-index:2}
+#vctl{position:absolute;left:0;right:0;bottom:0;z-index:3;display:flex;align-items:flex-end;justify-content:center;gap:6px;padding:20px 8px 8px;background:linear-gradient(transparent,rgba(0,0,0,.34));pointer-events:none}
+#vctl[hidden]{display:none}
+#vctl button{pointer-events:auto;flex:0 0 auto;min-width:48px;min-height:44px;padding:5px 7px;border:1px solid rgba(255,255,255,.5);border-radius:10px;background:rgba(8,12,16,.6);color:#fff;font-weight:800;font-size:13px;line-height:1.15;white-space:nowrap;text-shadow:0 1px 2px rgba(0,0,0,.75);backdrop-filter:blur(3px);-webkit-backdrop-filter:blur(3px)}
+#vctl button:active{background:rgba(8,12,16,.76)}
+#vctl button:disabled{opacity:.38}
+#ovPlay{width:56px;height:50px;min-width:56px;min-height:50px;padding:0;font-size:22px;background:rgba(31,111,235,.62);border-color:rgba(255,255,255,.62)}
+#ovPlay:active{background:rgba(31,111,235,.78)}
+@media (orientation:landscape) and (max-height:520px){
+  video{max-height:56vh}
+  #ph{padding:18px 16px}
+  #vctl{gap:5px;padding:12px 8px 6px}
+  #vctl button{min-width:46px;min-height:40px;font-size:12px;padding:3px 6px}
+  #ovPlay{width:50px;height:42px;min-width:50px;min-height:42px;font-size:18px}
+}
+@media (max-width:360px){
+  #vctl{gap:4px;padding:16px 4px 6px}
+  #vctl button{min-width:44px;padding:4px 5px;font-size:12px}
+  #ovPlay{width:50px;min-width:50px}
+}
 .seekwrap{background:var(--panel);border-bottom:1px solid var(--line);padding:6px 14px 4px}
 #ticks{position:relative;height:22px}
 #ticks i{position:absolute;bottom:0;width:3px;margin-left:-1.5px;border-radius:1px}
@@ -84,6 +103,13 @@ pre{white-space:pre-wrap;font-size:13px;background:var(--btn);padding:8px;border
   <div id="ph">映像を選ぶと、ここに出ます。</div>
   <video id="video" playsinline webkit-playsinline preload="auto" hidden></video>
   <div id="clock" hidden></div><div id="nextTag" hidden></div>
+  <div id="vctl" hidden>
+    <button type="button" id="ovM10" aria-label="10秒戻る">−10秒</button>
+    <button type="button" id="ovM1" aria-label="1コマ戻る">◀1コマ</button>
+    <button type="button" id="ovPlay" aria-label="再生">▶</button>
+    <button type="button" id="ovP1" aria-label="1コマ進む">1コマ▶</button>
+    <button type="button" id="ovP10" aria-label="10秒進む">+10秒</button>
+  </div>
 </div>
 <div class="seekwrap">
   <div id="ticks"></div>
@@ -115,7 +141,7 @@ pre{white-space:pre-wrap;font-size:13px;background:var(--btn);padding:8px;border
 
 <!-- ② 記録 -->
 <div class="pane" id="p2" hidden>
-  <div class="msg" id="rInfo">「▶ 再生」を押して、泳ぎに合わせて大きなボタンを押します。</div>
+  <div class="msg" id="rInfo">映像の上の「▶」か「▶ 再生」を押して、泳ぎに合わせて大きなボタンを押します。</div>
   <div class="lane"><i id="laneFill"></i></div>
   <div class="pads">
     <button class="pad st" id="bStart">スタート</button>
@@ -561,7 +587,7 @@ $('file').addEventListener('change',e=>{
   marks=[]; nextId=1; fpsSamples=[]; rvSel=null; pendingT=null;
   let saved=false; try{ const s=localStorage.getItem(fileKey); saved=!!(s&&JSON.parse(s).fps); }catch(err){}
   const n=restore(); needProbe=!saved;
-  v.src=objUrl; v.hidden=false; $('ph').hidden=true; $('clock').hidden=false; $('nextTag').hidden=false;
+  v.src=objUrl; v.hidden=false; $('ph').hidden=true; $('clock').hidden=false; $('nextTag').hidden=false; $('vctl').hidden=false; syncVctl();
   $('loadMsg').textContent=n?('前回この映像につけた印を読み込みました（'+n+'件）。'):'映像を読み込みました。';
   $('goRec').disabled=false; applySound(); renderAll();
 });
@@ -576,11 +602,11 @@ v.addEventListener('loadeddata',()=>{ curT=v.currentTime; updateClock(); if(need
 // 読み込んだ直後に約1秒だけ再生して、映像のコマ数を調べる
 async function probeFps(){
   if(!hasRVFC){ $('fpsEst').textContent='コマ数を自動で調べられません。必要なら上の欄に入れてください（初めは60）。'; return; }
-  probing=true; $('fpsEst').textContent='映像のコマ数を調べています…'; $('goRec').disabled=true;
+  probing=true; $('fpsEst').textContent='映像のコマ数を調べています…'; $('goRec').disabled=true; syncVctl();
   v.playbackRate=1; v.muted=true;
-  try{ await v.play(); }catch(e){ applySound(); probing=false; $('goRec').disabled=false; $('fpsEst').textContent='コマ数は、初めの設定（60）のままです。'; return; }
+  try{ await v.play(); }catch(e){ applySound(); probing=false; $('goRec').disabled=false; syncVctl(); $('fpsEst').textContent='コマ数は、初めの設定（60）のままです。'; return; }
   setTimeout(()=>{
-    v.pause(); applySound(); v.playbackRate=RATE0; pendingT=null; v.currentTime=0; probing=false; $('goRec').disabled=false;
+    v.pause(); applySound(); v.playbackRate=RATE0; pendingT=null; v.currentTime=0; curT=0; probing=false; $('goRec').disabled=false; syncVctl(); updateClock();
     if(fpsSamples.length>=15){
       const s=[...fpsSamples].sort((a,b)=>a-b), med=s[Math.floor(s.length/2)], est=1/med, r=Math.round(est);
       fpsVal=Math.abs(r-est)<0.15?r:Math.round(est*100)/100; $('fps').value=fpsVal;
@@ -599,8 +625,8 @@ function onFrame(now,m){
 if(hasRVFC) v.requestVideoFrameCallback(onFrame);
 v.addEventListener('timeupdate',()=>{ if(!hasRVFC){ curT=v.currentTime; updateClock(); } });
 v.addEventListener('seeked',()=>{ if(!hasRVFC){ curT=v.currentTime; updateClock(); } });
-v.addEventListener('pause',()=>{ lastMeta=null; $('bPlay').textContent='▶ 再生'; });
-v.addEventListener('play',()=>{ $('bPlay').textContent='■ 停止'; if(!rhyRaf) rhyRaf=requestAnimationFrame(laneTick); });
+v.addEventListener('pause',()=>{ lastMeta=null; $('bPlay').textContent='▶ 再生'; syncVctl(); });
+v.addEventListener('play',()=>{ $('bPlay').textContent='■ 停止'; syncVctl(); if(!rhyRaf) rhyRaf=requestAnimationFrame(laneTick); });
 function updateClock(){
   const s=startT(), r=s===null?NaN:curT-s;
   $('clock').textContent=(Number.isFinite(r)?'スタートから '+r.toFixed(2)+' 秒':'映像 '+curT.toFixed(2)+' 秒');
@@ -619,9 +645,27 @@ function step(n){
   v.currentTime=Math.min(dur-0.0001,pendingT+0.25/fps());
 }
 function seekTo(t){ if(!v.src) return; v.pause(); pendingT=Math.max(0,t); v.currentTime=pendingT+0.25/fps(); }
+function skipSec(sec){
+  if(!v.src) return;
+  const base=(pendingT!==null)?pendingT:curT, dur=v.duration||0;
+  seekTo(Math.max(0,Math.min(dur,base+sec)));
+}
 function togglePlay(){ if(!v.src) return; v.paused?v.play():v.pause(); }
+function vctlLocked(){ return !v.src || probing || !!exporting; }
+function syncVctl(){
+  const locked=vctlLocked(), playing=!v.paused && !v.ended;
+  ['ovM10','ovM1','ovPlay','ovP1','ovP10'].forEach(id=>{ const b=$(id); if(b) b.disabled=locked; });
+  const ov=$('ovPlay'); if(!ov) return;
+  ov.textContent=playing?'■':'▶';
+  ov.setAttribute('aria-label',playing?'停止':'再生');
+}
 $('bPlay').onclick=togglePlay; $('rvPlay').onclick=togglePlay;
 $('bBack').onclick=()=>step(-1); $('bFwd').onclick=()=>step(1);
+$('ovPlay').onclick=()=>{ if(!vctlLocked()) togglePlay(); };
+$('ovM1').onclick=()=>{ if(!vctlLocked()) step(-1); };
+$('ovP1').onclick=()=>{ if(!vctlLocked()) step(1); };
+$('ovM10').onclick=()=>{ if(!vctlLocked()) skipSec(-10); };
+$('ovP10').onclick=()=>{ if(!vctlLocked()) skipSec(10); };
 function markRate(){ document.querySelectorAll('#rates [data-rate]').forEach(b=>b.classList.toggle('on',Math.abs(parseFloat(b.dataset.rate)-(v.playbackRate||1))<1e-6)); }
 document.querySelectorAll('#rates [data-rate]').forEach(b=>b.onclick=()=>{ v.playbackRate=parseFloat(b.dataset.rate); markRate(); });
 v.addEventListener('ratechange',markRate);
@@ -835,7 +879,7 @@ $('bExport').onclick=async()=>{
   const chunks=[]; rec.ondataavailable=e=>{ if(e.data && e.data.size) chunks.push(e.data); };
   const stopped=new Promise(r=>{ rec.onstop=r; });
   const oldRate=RATE0;
-  exporting={stop:false};
+  exporting={stop:false}; syncVctl();
   $('bExport').disabled=true; $('bExportStop').hidden=false; $('exProg').hidden=false; $('exProg').value=0; $('exDone').hidden=true;
   $('exMsg').textContent='動画を作っています…（'+(b-a).toFixed(0)+'秒ほど。この画面を開いたままにしてください）';
   v.pause(); pendingT=null;
@@ -857,7 +901,7 @@ $('bExport').onclick=async()=>{
   if(!exporting.stop){ const t=v.currentTime, a0=(OV&&OV.finT!==null)?Math.max(0,Math.min(1,(t-(OV.finT+1))/0.4)):0;
     for(let i=0;i<180 && !exporting.stop;i++){ paint(t, Math.min(1,a0+i/12)); await new Promise(r=>setTimeout(r,33)); } }
   rec.stop(); await stopped;
-  const cancelled=exporting.stop; exporting=null;
+  const cancelled=exporting.stop; exporting=null; syncVctl();
   $('bExport').disabled=false; $('bExportStop').hidden=true; $('exProg').hidden=true;
   if(cancelled){ $('exMsg').textContent='中止しました。'; return; }
   let blob=new Blob(chunks,{type:mime.split(';')[0]});
@@ -874,7 +918,7 @@ $('bExShare').onclick=()=>{ if(lastExport) shareFile(lastExport.name,lastExport.
 $('bExSave').onclick=()=>{ if(lastExport) saveBlob(lastExport.name,lastExport.blob,()=>{ $('exWhere').textContent='この画面では保存できませんでした。'; }); };
 $('bExportStop').onclick=()=>{ if(exporting) exporting.stop=true; };
 
-v.playbackRate=0.5; markRate(); renderAll();
+v.playbackRate=0.5; markRate(); renderAll(); syncVctl();
 })();
 </script>
 </body>
